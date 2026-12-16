@@ -53,6 +53,9 @@ cp .env.example .env
 
 ## How to run
 
+For the defense agent, see [local smoke test and usage](src/defender/README.md)
+and [Wazuh deployment](setup/README.md).
+
 **1) Without a VM — test the structure (STUB mode, default):**
 No real tool runs; nmap/searchsploit/metasploit return fake sample output.
 The agent's decision logic is tested end to end.
