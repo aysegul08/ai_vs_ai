@@ -100,4 +100,4 @@ class GeminiBrain:
         end = text.rfind("}")
         if start == -1 or end == -1:
             raise ValueError(f"No JSON found in LLM reply: {raw_text[:200]}")
-        return json.loads(text[start:end + 1])
+        return json.loads(text[start:end + 1], strict=False)
