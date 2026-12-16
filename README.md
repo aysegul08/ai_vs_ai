@@ -62,11 +62,11 @@ python -m src.attacker.main
 ```
 
 **2) With a VM connected — real attack (isolated lab only!):**
-Set `STUB_MOD=false` and `HEDEF_IP` in `.env`, or pass them on the command line:
+Set `STUB_MODE=false` and `TARGET_IP` in `.env`, or pass them on the command line:
 
 ```bash
-python -m src.attacker.main --gercek --hedef 192.168.56.20 \
-    --gorev "Find the SMB service on the target and gain access with a suitable exploit"
+python -m src.attacker.main --real --target 192.168.56.20 \
+    --task "Find the SMB service on the target and gain access with a suitable exploit"
 ```
 
 Outputs are written under `logs/` as `kosu_<time>.log` (human-readable) and
