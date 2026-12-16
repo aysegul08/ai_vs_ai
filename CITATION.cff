@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "AI vs AI — Agentic Attack/Defense Simulation"
+message: "If you use this software or report, please cite it as below."
+type: software
+authors:
+  - family-names: "TODO-Soyad"
+    given-names: "TODO-Ad"
+abstract: >
+  An agentic AI attack/defense simulation between isolated virtual machines for
+  a computer security term project. The attacker side uses a ReAct loop driven
+  by an LLM (Google Gemini) to perform authorized penetration testing in an
+  isolated lab; each decision is logged with its rationale and MITRE ATT&CK
+  technique as proof-of-concept evidence.
+keywords:
+  - agentic-ai
+  - cybersecurity
+  - penetration-testing
+  - LLM
+  - MITRE-ATTACK
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-16"

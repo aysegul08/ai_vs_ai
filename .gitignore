@@ -1,0 +1,13 @@
+# API anahtarları — ASLA commit edilmez
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Çalışma logları (ham loglar repoya girmez; temiz örnekler data/ altına konur)
+logs/
+*.log
+*.jsonl
