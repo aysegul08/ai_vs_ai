@@ -1,4 +1,4 @@
-# API anahtarları — ASLA commit edilmez
+# API anahtarları
 .env
 
 # Python
@@ -7,7 +7,7 @@ __pycache__/
 .venv/
 venv/
 
-# Çalışma logları (ham loglar repoya girmez; temiz örnekler data/ altına konur)
+# Çalışma logları 
 logs/
 *.log
 *.jsonl

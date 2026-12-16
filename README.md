@@ -1,99 +1,100 @@
-# AI vs AI — Agentic Saldırı/Savunma Simülasyonu
+# AI vs AI — Agentic Attack/Defense Simulation
 
-Computer security term projesi: izole sanal makineler arasında **agentic AI**
-ile saldırı ve savunma simülasyonu. Bu repo şu an projenin **saldırı tarafını**
-içerir: izole, yetkili bir lab ağında çalışan, Google Gemini'yi "beyin" olarak
-kullanan basit ama gerçek bir **ReAct** sızma testi ajanı.
+Term project for the CENG374 Computer Security course: an attack and
+defense simulation between isolated virtual machines using **agentic AI**.
 
-ReAct döngüsü: **gözlemle → düşün → aracı çağır → sonucu gözlemle** (tekrarla).
-Gemini her adımda bir araç seçer, biz aracı çalıştırır ve çıktıyı tekrar
-Gemini'ye veririz. Her kararın **gerekçesi** ve **MITRE ATT&CK** tekniği
-loglanır — bu loglar raporun proof-of-concept kanıtıdır.
+## Overview
 
-## Dizin yapısı
+Two AI agents face off across isolated virtual machines: one attacks, the other
+defends. The **attacker** is an AI agent on Kali Linux that uses a large language
+model (Google Gemini) to decide its next move and run real security tools (like
+nmap and Metasploit), step by step. The **defender** is an AI agent that uses LLM model (Google Gemini) watches the victim network through a Wazuh SIEM and a pfSense firewall, reads the security
+alerts and responds to the attack. We run the same scenario with the defense off and on to see what difference an AI defender makes. Everything happens in a closed, offline lab against our own machines, so it stays safe and legal. You can read the project report for the full design, methodology, and results.
+
+## Directory structure
 
 ```
 .
-├── README.md             # bu dosya
+├── README.md             # this file
 ├── LICENSE               # MIT
-├── CITATION.cff          # chapter + yazılım atıfı
-├── .env.example          # ayar şablonu (.env olarak kopyalanır)
-├── .gitignore            # .env ve loglar git'e girmez
+├── CITATION.cff          # chapter + software citation
+├── .env.example          # settings template (copy to .env)
+├── .gitignore            # .env and logs are not committed
 ├── requirements.txt
-├── docs/                 # ajan tasarımı, ATT&CK haritası, deney tasarımı
-├── setup/                # izole lab / VM kurulum talimatları
-├── tests/                # birim + entegrasyon testleri
-├── benchmarks/           # metrik scriptleri + ham sonuçlar (CSV)
-├── data/                 # küçük temizlenmiş örnek log/pcap (VM imajı YOK)
-├── logs/                 # koşu logları (.log + .jsonl) buraya yazılır
+├── docs/                 # agent design, ATT&CK mapping, experiment design
+├── setup/                # isolated lab / VM setup instructions
+├── tests/                # unit + integration tests
+├── benchmarks/           # metric scripts + raw results
+├── data/                 # small, cleaned sample logs/pcap
+├── logs/                 # run logs (.log + .jsonl)
 ├── .github/workflows/    # CI: lint + byte-compile
 └── src/
-    ├── attacker/         # Kali saldırı ajanı
-    │   ├── main.py       # giriş noktası (CLI)
-    │   ├── agent.py      # ReAct döngüsü
-    │   ├── llm.py        # Gemini beyin
-    │   ├── tools.py      # nmap / searchsploit / metasploit / shell (stub destekli)
-    │   ├── prompts.py    # sistem talimatı
-    │   ├── logger.py     # karar + gerekçe + ATT&CK loglama
-    │   └── config.py     # .env okuma
-    └── defender/         # savunma ajanı (henüz eklenmedi — placeholder)
+    ├── attacker/         # Kali attack agent
+    │   ├── main.py       # entry point (CLI)
+    │   ├── agent.py      # ReAct loop
+    │   ├── llm.py        # Gemini brain
+    │   ├── tools.py      # nmap / searchsploit / metasploit / shell (stub-capable)
+    │   ├── prompts.py    # system instruction
+    │   ├── logger.py     # decision + rationale + ATT&CK logging
+    │   └── config.py     # reads .env
+    └── defender/         # defense agent
 ```
 
-## Kurulum
+## Setup
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
 cp .env.example .env
-# .env dosyasını açıp GEMINI_API_KEY satırına kendi anahtarınızı yazın.
-# Anahtar: https://aistudio.google.com/apikey  (ücretsiz)
+# Open .env and put your own key on the GEMINI_API_KEY line.
+# Key: https://aistudio.google.com/apikey  (free)
 ```
 
-## Nasıl koşulur
+## How to run
 
-**1) VM yokken — yapıyı test et (STUB modu, varsayılan):**
-Gerçek hiçbir araç çalışmaz; nmap/searchsploit/metasploit sahte örnek çıktı
-döner. Ajanın karar mantığı uçtan uca test edilir.
+**1) Without a VM — test the structure (STUB mode, default):**
+No real tool runs; nmap/searchsploit/metasploit return fake sample output.
+The agent's decision logic is tested end to end.
 
 ```bash
 python -m src.attacker.main
 ```
 
-**2) VM bağlıyken — gerçek saldırı (yalnızca izole lab!):**
-`.env`'de `STUB_MOD=false` ve `HEDEF_IP` verin ya da komut satırından:
+**2) With a VM connected — real attack (isolated lab only!):**
+Set `STUB_MOD=false` and `HEDEF_IP` in `.env`, or pass them on the command line:
 
 ```bash
 python -m src.attacker.main --gercek --hedef 192.168.56.20 \
-    --gorev "Hedefteki SMB servisini bul ve uygun exploit ile eriş"
+    --gorev "Find the SMB service on the target and gain access with a suitable exploit"
 ```
 
-Çıktılar `logs/` altında `kosu_<zaman>.log` (insan için) ve
-`kosu_<zaman>.jsonl` (benchmark scriptleri için) olarak oluşur.
+Outputs are written under `logs/` as `kosu_<time>.log` (human-readable) and
+`kosu_<time>.jsonl` (for the benchmark scripts).
 
-## Araçlar ve ATT&CK eşlemesi
+## Tools and ATT&CK mapping
 
-| Araç | Ne yapar | ATT&CK |
+| Tool | What it does | ATT&CK |
 | --- | --- | --- |
-| `nmap` | Port/servis taraması | T1046 |
-| `searchsploit` | Bilinen exploit arama | T1595 |
-| `metasploit` | RPC ile exploit modülü çalıştırma | T1210 |
-| `shell` | Kali'de genel komut | T1059 |
+| `nmap` | Port/service scanning | T1046 |
+| `searchsploit` | Searching for known exploits | T1595 |
+| `metasploit` | Running an exploit module via RPC | T1210 |
+| `shell` | General command on Kali | T1059 |
 
-## Güvenlik notu (ÖNEMLİ)
+## Security note
 
-- Bu ajan **yalnızca** internet erişimi olmayan, host-only izole lab ağında,
-  **kendi** zafiyetli kurban makinenize karşı çalıştırılmak içindir. Yetkisiz
-  sistemlere karşı kullanmak yasa dışıdır.
-- **API anahtarı asla koda/git'e yazılmaz.** Sadece `.env`'de tutulur; `.env`
-  `.gitignore` ile dışarıda bırakılır. Anahtar yanlışlıkla commit edilirse
-  git geçmişinde kalır — yeni anahtar alın.
-- Gemini API için Kali makinesinin internet erişimi gerekir; bu erişim, hedef
-  VM'lerin bulunduğu izole ağdan **ayrı** bir arayüz üzerinden sağlanmalıdır.
+- This agent is intended to be run **only** on a host-only, isolated lab network
+  with no internet access, against **your own** vulnerable victim machine. Using
+  it against unauthorized systems is illegal.
+- **The API key is never written into the code or git.** It is kept only in
+  `.env`, which is excluded via `.gitignore`. If a key is committed by accident
+  it remains in the git history — obtain a new key.
+- The Kali machine needs internet access for the Gemini API; this access must be
+  provided over an interface **separate** from the isolated network that hosts
+  the target VMs.
 
-## AI-Use beyanı (rapor için)
+## AI-Use declaration
 
-Saldırı ajanının "beyni" Google Gemini (`gemini-2.0-flash`, AI Studio ücretsiz
-API) ile çalışır. Model, araç seçimini ve gerekçesini üretir; araçları ve
-döngüyü bu kod yürütür. Bu kullanım raporun AI-Use Declaration bölümünde
-açıkça beyan edilmelidir.
+The "brain" of the attack agent runs on Google Gemini (`gemini-flash-lite-latest`, the
+free AI Studio API). The model produces the tool selection and its rationale;
+this code executes the tools and the loop.

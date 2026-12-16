@@ -1,11 +1,11 @@
-# AI vs AI — saldırı ajanı Python bağımlılıkları
+# AI vs AI — Python dependencies for the attack agent
 
-# Gemini LLM istemcisi (Google AI Studio)
+# Gemini LLM client (Google AI Studio)
 google-generativeai>=0.8.0
 
-# .env dosyasını okumak için (opsiyonel; yoksa kod elle okur)
+# For reading the .env file (optional; the code reads it manually if absent)
 python-dotenv>=1.0.0
 
-# Metasploit RPC (yalnızca gerçek sömürü adımında, Gün 4)
-# İzole lab'da kurulur; stub modda gerekmez.
+# Metasploit RPC (only for the real exploitation step, Day 4)
+# Installed in the isolated lab; not needed in stub mode.
 pymetasploit3>=1.0.6

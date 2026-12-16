@@ -1,43 +1,45 @@
 """
-main.py — Saldırı ajanını başlatan giriş noktası.
+main.py — Entry point that starts the attack agent.
 
-Çalıştırma:
+Run:
     python -m src.attacker.main
-    python -m src.attacker.main --gorev "Hedefteki SMB servisini bul ve sömür"
-    python -m src.attacker.main --hedef 192.168.56.20   # gerçek VM IP'si
+    python -m src.attacker.main --task "Find and exploit the SMB service on the target"
+    python -m src.attacker.main --target 192.168.56.20   # real VM IP
 
-Güvenlik: bu ajan YALNIZCA izole, yetkili lab ağında çalıştırılmalıdır.
+Security: this agent must ONLY be run on an isolated, authorized lab network.
 """
 
 import argparse
 
-from .agent import SaldiriAjani
-from .config import ayarlari_oku
+from .agent import AttackAgent
+from .config import load_settings
 
 
 def main():
-    ayrac = argparse.ArgumentParser(description="AI vs AI — Saldırı ajanı (Kali)")
-    ayrac.add_argument("--gorev", default="Hedef makineyi keşfet, açık servisleri "
-                       "bul, zafiyet ara ve uygun bir exploit ile sisteme eriş.",
-                       help="Ajana verilecek yüksek seviye görev.")
-    ayrac.add_argument("--hedef", default=None, help="Hedef IP (verilmezse .env HEDEF_IP).")
-    ayrac.add_argument("--gercek", action="store_true",
-                       help="Stub'ı kapatır; gerçek araçları çalıştırır (VM bağlıyken).")
-    args = ayrac.parse_args()
+    parser = argparse.ArgumentParser(description="AI vs AI — Attack agent (Kali)")
+    parser.add_argument("--task", default="Discover the target machine, find open "
+                        "services, search for vulnerabilities and gain access with a "
+                        "suitable exploit.",
+                        help="High-level task to give the agent.")
+    parser.add_argument("--target", default=None,
+                        help="Target IP (falls back to TARGET_IP in .env).")
+    parser.add_argument("--real", action="store_true",
+                        help="Disables stub mode; runs real tools (when a VM is connected).")
+    args = parser.parse_args()
 
-    ayarlar = ayarlari_oku()
-    if args.hedef:
-        ayarlar.hedef_ip = args.hedef
-    if args.gercek:
-        ayarlar.stub_mod = False
+    settings = load_settings()
+    if args.target:
+        settings.target_ip = args.target
+    if args.real:
+        settings.stub_mode = False
 
-    # Gerçek modda hedef IP zorunlu — yanlışlıkla boşa saldırı olmasın.
-    if not ayarlar.stub_mod and not ayarlar.hedef_ip:
-        print("[HATA] Gerçek modda HEDEF_IP zorunludur (--hedef veya .env).")
+    # In real mode a target IP is required — so no accidental attack on nothing.
+    if not settings.stub_mode and not settings.target_ip:
+        print("[ERROR] In real mode TARGET_IP is required (--target or .env).")
         return
 
-    ajan = SaldiriAjani(ayarlar)
-    ajan.calistir(args.gorev)
+    agent = AttackAgent(settings)
+    agent.run(args.task)
 
 
 if __name__ == "__main__":

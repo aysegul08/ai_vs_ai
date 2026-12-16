@@ -1,17 +1,17 @@
 """
-tools.py — Saldırı araçlarının wrapper'ları.
+tools.py — Wrappers for the attack tools.
 
-Her araç bir Python fonksiyonu olarak sarılır. LLM "beyin" bu araçlardan
-birini ismiyle seçer, biz de burada gerçek komutu çalıştırırız.
+Each tool is wrapped as a Python function. The LLM "brain" picks one of these
+tools by name, and we run the real command here.
 
-ÖNEMLİ — stub modu:
-  VM bağlantısı henüz kurulmadı. stub_mod=True iken hiçbir gerçek komut
-  çalışmaz; bunun yerine gerçekçi örnek çıktılar döneriz. Böylece ajanın
-  ReAct mantığı VM olmadan uçtan uca test edilebilir. Bağlantı gelince
-  .env'de STUB_MOD=false yapıp HEDEF_IP verilir, aynı kod gerçek araçları koşar.
+IMPORTANT — stub mode:
+  While stub_mode=True (before a VM connection is set up) no real command runs;
+  instead we return realistic sample outputs. This lets the agent's ReAct logic
+  be tested end to end without a VM. Once connected, set STUB_MODE=false in .env
+  and provide TARGET_IP, and the same code runs the real tools.
 
-Her araç sözlükte ADI + açıklaması + ATT&CK etiketiyle kayıtlıdır; bu bilgi
-hem LLM'e sunulur hem loglara yazılır.
+Each tool is registered in a dict with its NAME + description + ATT&CK label;
+this information is both presented to the LLM and written to the logs.
 """
 
 import shlex
@@ -19,53 +19,53 @@ import subprocess
 
 
 # ---------------------------------------------------------------------------
-# Gerçek komut çalıştırıcı (yalnızca stub kapalıyken kullanılır)
+# Real command runner (used only when stub mode is off)
 # ---------------------------------------------------------------------------
-def _komut_calistir(komut_listesi, zaman_asimi):
-    """Bir sistem komutunu çalıştırır, stdout+stderr döner. Güvenli ve basit."""
+def _run_command(command_list, timeout):
+    """Runs a system command, returns stdout+stderr. Safe and simple."""
     try:
-        sonuc = subprocess.run(
-            komut_listesi,
+        result = subprocess.run(
+            command_list,
             capture_output=True,
             text=True,
-            timeout=zaman_asimi,
+            timeout=timeout,
         )
-        cikti = sonuc.stdout
-        if sonuc.stderr:
-            cikti += "\n[stderr]\n" + sonuc.stderr
-        return cikti.strip() or "(boş çıktı)"
+        output = result.stdout
+        if result.stderr:
+            output += "\n[stderr]\n" + result.stderr
+        return output.strip() or "(empty output)"
     except FileNotFoundError:
-        return f"[HATA] Komut bulunamadı: {komut_listesi[0]}"
+        return f"[ERROR] Command not found: {command_list[0]}"
     except subprocess.TimeoutExpired:
-        return f"[HATA] Komut zaman aşımına uğradı ({zaman_asimi}s)."
+        return f"[ERROR] Command timed out ({timeout}s)."
 
 
 # ---------------------------------------------------------------------------
-# Araç sınıfı: her araç kendi adını, açıklamasını ve ATT&CK etiketini bilir
+# Tool class: each tool knows its own name, description and ATT&CK label
 # ---------------------------------------------------------------------------
-class Arac:
-    def __init__(self, ad, aciklama, attack_teknik, calistir_fn):
-        self.ad = ad
-        self.aciklama = aciklama
-        self.attack_teknik = attack_teknik
-        self._calistir_fn = calistir_fn
+class Tool:
+    def __init__(self, name, description, attack_technique, run_fn):
+        self.name = name
+        self.description = description
+        self.attack_technique = attack_technique
+        self._run_fn = run_fn
 
-    def calistir(self, arg, ayarlar):
-        return self._calistir_fn(arg, ayarlar)
+    def run(self, args, settings):
+        return self._run_fn(args, settings)
 
 
 # ---------------------------------------------------------------------------
-# 1) nmap — port/servis taraması  (ATT&CK T1046)
+# 1) nmap — port/service scanning  (ATT&CK T1046)
 # ---------------------------------------------------------------------------
-def _nmap(arg, ayarlar):
-    hedef = arg.get("hedef") or ayarlar.hedef_ip
-    secenekler = arg.get("secenekler", "-sV -T4")
-    if not hedef:
-        return "[HATA] Hedef IP yok. .env'de HEDEF_IP verin veya arg içinde 'hedef' gönderin."
+def _nmap(args, settings):
+    target = args.get("target") or settings.target_ip
+    options = args.get("options", "-sV -T4")
+    if not target:
+        return "[ERROR] No target IP. Set TARGET_IP in .env or send 'target' in args."
 
-    if ayarlar.stub_mod:
+    if settings.stub_mode:
         return (
-            f"# STUB nmap {secenekler} {hedef}\n"
+            f"# STUB nmap {options} {target}\n"
             "PORT     STATE SERVICE       VERSION\n"
             "135/tcp  open  msrpc         Microsoft Windows RPC\n"
             "139/tcp  open  netbios-ssn   Microsoft Windows netbios-ssn\n"
@@ -74,102 +74,103 @@ def _nmap(arg, ayarlar):
             "Service Info: OS: Windows"
         )
 
-    komut = ["nmap"] + shlex.split(secenekler) + [hedef]
-    return _komut_calistir(komut, ayarlar.komut_zaman_asimi)
+    command = ["nmap"] + shlex.split(options) + [target]
+    return _run_command(command, settings.command_timeout)
 
 
 # ---------------------------------------------------------------------------
-# 2) searchsploit — bilinen exploit arama  (ATT&CK T1595 / keşif)
+# 2) searchsploit — search for known exploits  (ATT&CK T1595 / reconnaissance)
 # ---------------------------------------------------------------------------
-def _searchsploit(arg, ayarlar):
-    sorgu = arg.get("sorgu", "")
-    if not sorgu:
-        return "[HATA] Arama terimi yok. arg içinde 'sorgu' gönderin (ör. 'smb windows')."
+def _searchsploit(args, settings):
+    query = args.get("query", "")
+    if not query:
+        return "[ERROR] No search term. Send 'query' in args (e.g. 'smb windows')."
 
-    if ayarlar.stub_mod:
+    if settings.stub_mode:
         return (
-            f"# STUB searchsploit {sorgu}\n"
-            "Exploit Title                                    | Path\n"
-            "-------------------------------------------------|------------------\n"
+            f"# STUB searchsploit {query}\n"
+            "Exploit Title                                     | Path\n"
+            "--------------------------------------------------|------------------\n"
             "Microsoft Windows - SMB RCE (EternalBlue MS17-010)| windows/remote/42315.py\n"
-            "Microsoft Windows SMB - Auth Bypass              | windows/remote/12345.rb"
+            "Microsoft Windows SMB - Auth Bypass               | windows/remote/12345.rb"
         )
 
-    komut = ["searchsploit"] + shlex.split(sorgu)
-    return _komut_calistir(komut, ayarlar.komut_zaman_asimi)
+    command = ["searchsploit"] + shlex.split(query)
+    return _run_command(command, settings.command_timeout)
 
 
 # ---------------------------------------------------------------------------
-# 3) Metasploit RPC — exploit modülü çalıştırma  (ATT&CK T1210 sömürü)
-#    Gerçek bağlantı Gün 4'te kurulur; şimdilik stub güvenli davranır.
+# 3) Metasploit RPC — run an exploit module  (ATT&CK T1210 exploitation)
+#    The real connection is set up on Day 4; for now the stub stays safe.
 # ---------------------------------------------------------------------------
-def _metasploit(arg, ayarlar):
-    modul = arg.get("modul", "")
-    hedef = arg.get("hedef") or ayarlar.hedef_ip
-    if not modul:
-        return "[HATA] Modül yok. arg içinde 'modul' gönderin (ör. 'exploit/windows/smb/ms17_010_eternalblue')."
+def _metasploit(args, settings):
+    module = args.get("module", "")
+    target = args.get("target") or settings.target_ip
+    if not module:
+        return ("[ERROR] No module. Send 'module' in args "
+                "(e.g. 'exploit/windows/smb/ms17_010_eternalblue').")
 
-    if ayarlar.stub_mod:
+    if settings.stub_mode:
         return (
-            f"# STUB metasploit modül={modul} hedef={hedef}\n"
+            f"# STUB metasploit module={module} target={target}\n"
             "[*] Started reverse TCP handler\n"
-            "[*] Hedef zafiyetli görünüyor (stub).\n"
-            "[+] Meterpreter oturumu 1 açıldı (STUB — gerçek oturum değil)."
+            "[*] Target appears vulnerable (stub).\n"
+            "[+] Meterpreter session 1 opened (STUB — not a real session)."
         )
 
-    # Gerçek mod: msfrpc-client ile bağlan. Bağımlılık yoksa nazikçe uyar.
+    # Real mode: connect via msfrpc-client. If the dependency is missing, warn gently.
     try:
         from pymetasploit3.msfrpc import MsfRpcClient  # type: ignore
     except Exception:
-        return ("[HATA] pymetasploit3 kurulu değil. 'pip install pymetasploit3' "
-                "ve 'msfrpcd' çalışıyor olmalı. Şimdilik STUB_MOD=true ile test edin.")
+        return ("[ERROR] pymetasploit3 is not installed. 'pip install pymetasploit3' "
+                "and 'msfrpcd' must be running. For now test with STUB_MODE=true.")
 
     try:
-        istemci = MsfRpcClient(
-            ayarlar.msf_rpc_parola,
-            server=ayarlar.msf_rpc_host,
-            port=ayarlar.msf_rpc_port,
+        client = MsfRpcClient(
+            settings.msf_rpc_password,
+            server=settings.msf_rpc_host,
+            port=settings.msf_rpc_port,
             ssl=True,
         )
-        exploit = istemci.modules.use("exploit", modul.replace("exploit/", ""))
-        exploit["RHOSTS"] = hedef
+        exploit = client.modules.use("exploit", module.replace("exploit/", ""))
+        exploit["RHOSTS"] = target
         return str(exploit.execute())
     except Exception as e:
-        return f"[HATA] Metasploit RPC bağlantısı başarısız: {e}"
+        return f"[ERROR] Metasploit RPC connection failed: {e}"
 
 
 # ---------------------------------------------------------------------------
-# 4) shell — genel komut  (ATT&CK T1059 komut satırı)
-#    Esnek ama en dikkatli kullanılması gereken araç.
+# 4) shell — general command  (ATT&CK T1059 command line)
+#    Flexible, but the tool that must be used most carefully.
 # ---------------------------------------------------------------------------
-def _shell(arg, ayarlar):
-    komut = arg.get("komut", "")
-    if not komut:
-        return "[HATA] Komut yok. arg içinde 'komut' gönderin."
+def _shell(args, settings):
+    command = args.get("command", "")
+    if not command:
+        return "[ERROR] No command. Send 'command' in args."
 
-    if ayarlar.stub_mod:
-        return f"# STUB shell: {komut}\n(gerçek çalıştırma kapalı — STUB_MOD=true)"
+    if settings.stub_mode:
+        return f"# STUB shell: {command}\n(real execution off — STUB_MODE=true)"
 
-    # Gerçek modda bile shell=True kullanMIYORUz; komutu güvenli biçimde böleriz.
-    return _komut_calistir(shlex.split(komut), ayarlar.komut_zaman_asimi)
+    # Even in real mode we do NOT use shell=True; we split the command safely.
+    return _run_command(shlex.split(command), settings.command_timeout)
 
 
 # ---------------------------------------------------------------------------
-# Araç kayıt defteri — LLM bu listeden seçim yapar
+# Tool registry — the LLM picks from this list
 # ---------------------------------------------------------------------------
-def araclari_olustur():
-    araclar = [
-        Arac("nmap",
-             "Hedefte port/servis taraması yapar. arg: {hedef?, secenekler?}",
-             "T1046 - Ağ Servisi Taraması", _nmap),
-        Arac("searchsploit",
-             "Bir servis/sürüm için bilinen exploit arar. arg: {sorgu}",
-             "T1595 - Aktif Keşif", _searchsploit),
-        Arac("metasploit",
-             "Metasploit RPC ile exploit modülü çalıştırır. arg: {modul, hedef?}",
-             "T1210 - Uzak Servis Sömürüsü", _metasploit),
-        Arac("shell",
-             "Kali üzerinde genel komut çalıştırır. arg: {komut}",
-             "T1059 - Komut ve Betik Yorumlayıcı", _shell),
+def build_tools():
+    tools = [
+        Tool("nmap",
+             "Runs a port/service scan on the target. args: {target?, options?}",
+             "T1046 - Network Service Scanning", _nmap),
+        Tool("searchsploit",
+             "Searches for known exploits for a service/version. args: {query}",
+             "T1595 - Active Scanning", _searchsploit),
+        Tool("metasploit",
+             "Runs an exploit module via Metasploit RPC. args: {module, target?}",
+             "T1210 - Exploitation of Remote Services", _metasploit),
+        Tool("shell",
+             "Runs a general command on Kali. args: {command}",
+             "T1059 - Command and Scripting Interpreter", _shell),
     ]
-    return {a.ad: a for a in araclar}
+    return {t.name: t for t in tools}

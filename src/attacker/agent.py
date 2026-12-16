@@ -1,78 +1,78 @@
 """
-agent.py — ReAct döngüsünün kalbi.
+agent.py — The heart of the ReAct loop.
 
-ReAct deseni: GÖZLEMLE → DÜŞÜN → ARACI ÇAĞIR → SONUCU GÖZLEMLE (tekrarla).
+ReAct pattern: OBSERVE -> THINK -> CALL TOOL -> OBSERVE RESULT (repeat).
 
-Akış:
-  1. Gemini'ye sistem promptu + konuşma geçmişi verilir.
-  2. Gemini bir JSON karar döndürür (dusunce + arac + arac_arg + attack_teknik).
-  3. Seçilen araç çalıştırılır (stub ya da gerçek).
-  4. Karar + gerekçe + ATT&CK + çıktı loglanır (proof-of-concept).
-  5. Çıktı yeni gözlem olarak geçmişe eklenir ve döngü tekrar eder.
-  6. Ajan "bitti" derse ya da maks_adim'a ulaşılırsa döngü durur.
+Flow:
+  1. The system prompt + conversation history are sent to Gemini.
+  2. Gemini returns a JSON decision (thought + tool + tool_args + attack_technique).
+  3. The selected tool is executed (stub or real).
+  4. Decision + rationale + ATT&CK + output are logged (proof-of-concept).
+  5. The output is appended to the history as a new observation and the loop repeats.
+  6. The loop stops when the agent says "done" or max_steps is reached.
 """
 
-from .llm import GeminiBeyin
-from .logger import KararLog
-from .prompts import sistem_promptu
-from .tools import araclari_olustur
+from .llm import GeminiBrain
+from .logger import DecisionLog
+from .prompts import system_prompt
+from .tools import build_tools
 
 
-class SaldiriAjani:
-    def __init__(self, ayarlar):
-        self.ayarlar = ayarlar
-        self.araclar = araclari_olustur()
-        self.beyin = GeminiBeyin(ayarlar)
-        self.log = KararLog(ayarlar.log_dizini)
-        self.sistem = sistem_promptu(self.araclar)
+class AttackAgent:
+    def __init__(self, settings):
+        self.settings = settings
+        self.tools = build_tools()
+        self.brain = GeminiBrain(settings)
+        self.log = DecisionLog(settings.log_dir)
+        self.system = system_prompt(self.tools)
 
-    def calistir(self, gorev):
-        """Tek bir saldırı turunu (çok adımlı) yürütür."""
-        konusma = [{"rol": "gozlem", "metin": f"GÖREV: {gorev}"}]
+    def run(self, task):
+        """Runs a single (multi-step) attack round."""
+        conversation = [{"role": "observation", "text": f"TASK: {task}"}]
 
-        print(f"[AJAN] Mod: {'STUB (VM yok)' if self.ayarlar.stub_mod else 'GERÇEK'}")
-        print(f"[AJAN] Hedef: {self.ayarlar.hedef_ip or '(belirtilmedi)'}")
+        print(f"[AGENT] Mode: {'STUB (no VM)' if self.settings.stub_mode else 'REAL'}")
+        print(f"[AGENT] Target: {self.settings.target_ip or '(not set)'}")
 
-        for _ in range(self.ayarlar.maks_adim):
-            # 1) DÜŞÜN — Gemini'den bir sonraki kararı al
-            ham = self.beyin.dusun(self.sistem, konusma)
+        for _ in range(self.settings.max_steps):
+            # 1) THINK — get the next decision from Gemini
+            raw = self.brain.think(self.system, conversation)
             try:
-                karar = GeminiBeyin.json_ayikla(ham)
+                decision = GeminiBrain.extract_json(raw)
             except Exception as e:
-                self.log.sonuc_logla(f"LLM kararı okunamadı: {e}\nHam: {ham[:300]}")
-                print(f"[HATA] Karar okunamadı: {e}")
+                self.log.log_result(f"Could not parse LLM decision: {e}\nRaw: {raw[:300]}")
+                print(f"[ERROR] Could not parse decision: {e}")
                 break
 
-            dusunce = karar.get("dusunce", "(gerekçe yok)")
-            arac_adi = karar.get("arac", "")
-            arac_arg = karar.get("arac_arg", {}) or {}
-            attack = karar.get("attack_teknik", "(etiket yok)")
+            thought = decision.get("thought", "(no rationale)")
+            tool_name = decision.get("tool", "")
+            tool_args = decision.get("tool_args", {}) or {}
+            attack = decision.get("attack_technique", "(no label)")
 
-            # Ajan görevi bitirdi mi?
-            if arac_adi == "bitti":
-                self.log.sonuc_logla(dusunce)
-                print(f"[AJAN] Bitti: {dusunce}")
+            # Has the agent finished the task?
+            if tool_name == "done":
+                self.log.log_result(thought)
+                print(f"[AGENT] Done: {thought}")
                 break
 
-            # 2) ARACI ÇAĞIR
-            arac = self.araclar.get(arac_adi)
-            if arac is None:
-                cikti = f"[HATA] Bilinmeyen araç: '{arac_adi}'. Geçerli: {list(self.araclar)}"
+            # 2) CALL TOOL
+            tool = self.tools.get(tool_name)
+            if tool is None:
+                output = f"[ERROR] Unknown tool: '{tool_name}'. Valid: {list(self.tools)}"
             else:
-                print(f"[AJAN] → {arac_adi}  ({attack})")
-                cikti = arac.calistir(arac_arg, self.ayarlar)
+                print(f"[AGENT] -> {tool_name}  ({attack})")
+                output = tool.run(tool_args, self.settings)
 
-            # 3) LOGLA — karar + gerekçe + ATT&CK + çıktı (kanıt)
-            self.log.adim_logla(dusunce, arac_adi, arac_arg, attack, cikti)
+            # 3) LOG — decision + rationale + ATT&CK + output (evidence)
+            self.log.log_step(thought, tool_name, tool_args, attack, output)
 
-            # 4) GÖZLEM olarak geçmişe ekle (bir sonraki düşünceyi besler)
-            konusma.append({"rol": "ajan", "metin": ham})
-            konusma.append({"rol": "gozlem", "metin": cikti})
+            # 4) Append as OBSERVATION to history (feeds the next thought)
+            conversation.append({"role": "agent", "text": raw})
+            conversation.append({"role": "observation", "text": output})
         else:
-            # for döngüsü break'siz bittiyse: adım limiti doldu
-            self.log.sonuc_logla("Maksimum adım sayısına ulaşıldı.")
-            print("[AJAN] Maksimum adım sayısına ulaşıldı.")
+            # the for-loop ended without a break: step limit reached
+            self.log.log_result("Maximum number of steps reached.")
+            print("[AGENT] Maximum number of steps reached.")
 
-        print(f"[AJAN] Loglar: {self.log.metin_yolu}")
-        print(f"[AJAN]        {self.log.jsonl_yolu}")
-        return self.log.metin_yolu
+        print(f"[AGENT] Logs: {self.log.text_path}")
+        print(f"[AGENT]       {self.log.jsonl_path}")
+        return self.log.text_path

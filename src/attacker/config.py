@@ -1,83 +1,92 @@
 """
-config.py — Ortam değişkenlerini ve ajan ayarlarını yükler.
+config.py — Loads environment variables and agent settings.
 
-API anahtarı ASLA koda yazılmaz; .env dosyasından okunur.
-.env dosyası .gitignore ile git'e girmez (bkz. README güvenlik notu).
+The API key is NEVER written into the code; it is read from the .env file.
 """
 
 import os
 from dataclasses import dataclass
 
-# .env dosyasını okumak için küçük yardımcı.
-# python-dotenv kuruluysa onu kullanır; değilse dosyayı elle okur
-# (tek bir bağımlılığa takılmamak ve kodu sade tutmak için).
-def _env_dosyasini_yukle(dosya=".env"):
-    if not os.path.exists(dosya):
+# Small helper to read the .env file.
+# Uses python-dotenv if installed; otherwise reads the file manually.
+
+
+def _load_env_file(path=".env"):
+    if not os.path.exists(path):
         return
     try:
         from dotenv import load_dotenv  # type: ignore
-        load_dotenv(dosya)
+        load_dotenv(path)
         return
     except Exception:
         pass
-    # Yedek: satır satır KEY=VALUE oku
-    with open(dosya, "r", encoding="utf-8") as f:
-        for satir in f:
-            satir = satir.strip()
-            if not satir or satir.startswith("#") or "=" not in satir:
+    # Fallback: read KEY=VALUE line by line
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
                 continue
-            anahtar, deger = satir.split("=", 1)
-            os.environ.setdefault(anahtar.strip(), deger.strip())
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip())
 
 
 @dataclass
-class Ayarlar:
-    """Ajanın tüm çalışma ayarları tek yerde."""
+class Settings:
+    """All runtime settings for the agent in one place."""
 
     # --- LLM (Gemini) ---
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-lite-latest"
 
-    # --- Hedef ---
-    # VM bağlantısı henüz kurulmadı. Bağlantı gelince buraya kurbanın IP'si verilir.
-    hedef_ip: str = ""
+    # --- Target ---
+    # The VM connection may not be set up yet. Once connected, put the victim IP here.
+    target_ip: str = ""
 
-    # --- Çalışma modu ---
-    # stub=True iken hiçbir gerçek araç çalıştırılmaz; sahte/örnek çıktı döner.
-    # Böylece VM olmadan da ajanın MANTIĞI uçtan uca test edilebilir.
-    stub_mod: bool = True
+    # --- Run mode ---
+    # When stub_mode=True no real tool is executed; fake/sample output is returned.
+    # This lets the agent's LOGIC be tested end to end without a VM.
+    stub_mode: bool = True
 
-    # --- Döngü ---
-    maks_adim: int = 10          # ReAct döngüsü en fazla kaç tur dönsün
-    komut_zaman_asimi: int = 120  # Her shell komutu için saniye
+    # --- Loop ---
+    max_steps: int = 10          # max number of ReAct loop iterations
+    command_timeout: int = 120   # seconds per shell command
 
-    # --- Metasploit RPC (opsiyonel, Gün 4'te kullanılır) ---
+    # --- Metasploit RPC (optional, used on Day 4) ---
     msf_rpc_host: str = "127.0.0.1"
     msf_rpc_port: int = 55553
-    msf_rpc_parola: str = ""
+    msf_rpc_password: str = ""
 
     # --- Log ---
-    log_dizini: str = "logs"
+    log_dir: str = "logs"
 
 
-def ayarlari_oku() -> Ayarlar:
-    """.env'i yükler ve Ayarlar nesnesini doldurur."""
-    _env_dosyasini_yukle()
+def _env(*names, default=""):
+    """Return the first environment variable set among `names`."""
+    for name in names:
+        value = os.environ.get(name)
+        if value is not None and value != "":
+            return value
+    return default
 
-    def _bool(deger, varsayilan):
-        if deger is None:
-            return varsayilan
-        return deger.strip().lower() in ("1", "true", "yes", "evet", "on")
 
-    return Ayarlar(
+def load_settings() -> Settings:
+    """Loads .env and fills the Settings object."""
+    _load_env_file()
+
+    def _bool(value, default):
+        if value is None:
+            return default
+        return value.strip().lower() in ("1", "true", "yes", "on")
+
+    return Settings(
         gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
         gemini_model=os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest"),
-        hedef_ip=os.environ.get("HEDEF_IP", ""),
-        stub_mod=_bool(os.environ.get("STUB_MOD"), True),
-        maks_adim=int(os.environ.get("MAKS_ADIM", "10")),
-        komut_zaman_asimi=int(os.environ.get("KOMUT_ZAMAN_ASIMI", "120")),
+        target_ip=_env("TARGET_IP", "HEDEF_IP"),
+        stub_mode=_bool(_env("STUB_MODE", "STUB_MOD", default=None) or None, True),
+        max_steps=int(_env("MAX_STEPS", "MAKS_ADIM", default="10")),
+        command_timeout=int(_env("COMMAND_TIMEOUT", "KOMUT_ZAMAN_ASIMI", default="120")),
         msf_rpc_host=os.environ.get("MSF_RPC_HOST", "127.0.0.1"),
         msf_rpc_port=int(os.environ.get("MSF_RPC_PORT", "55553")),
-        msf_rpc_parola=os.environ.get("MSF_RPC_PAROLA", ""),
-        log_dizini=os.environ.get("LOG_DIZINI", "logs"),
+        msf_rpc_password=_env("MSF_RPC_PASSWORD", "MSF_RPC_PAROLA"),
+        log_dir=_env("LOG_DIR", "LOG_DIZINI", default="logs"),
     )

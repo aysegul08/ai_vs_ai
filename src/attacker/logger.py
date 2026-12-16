@@ -1,17 +1,16 @@
 """
-logger.py — Ajanın her adımını GEREKÇESİYLE birlikte kaydeder.
+logger.py — Records every agent step together with its RATIONALE.
 
-Bu loglar raporun proof-of-concept kanıtıdır ve "neden böyle yaptınız?"
-sorusunun cevabıdır. Her kayıtta:
-  - zaman damgası
-  - ajanın düşüncesi (neden bu adım)
-  - seçilen araç + argümanlar
-  - ilgili MITRE ATT&CK tekniği (ör. T1046)
-  - aracın çıktısı
+  Each record contains:
+  - timestamp
+  - the agent's thought (why this step)
+  - the selected tool + arguments
+  - the relevant MITRE ATT&CK technique (e.g. T1046)
+  - the tool's output
 
-İki biçimde yazar:
-  - insan için okunur .log dosyası (sunumda/rapor ekinde gösterilir)
-  - makine için .jsonl dosyası (benchmark scriptleri bunu okur)
+Writes in two formats:
+  - a human-readable .log file
+  - a machine-readable .jsonl file
 """
 
 import json
@@ -19,47 +18,47 @@ import os
 from datetime import datetime, timezone
 
 
-class KararLog:
-    def __init__(self, log_dizini="logs"):
-        os.makedirs(log_dizini, exist_ok=True)
-        damga = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.metin_yolu = os.path.join(log_dizini, f"kosu_{damga}.log")
-        self.jsonl_yolu = os.path.join(log_dizini, f"kosu_{damga}.jsonl")
-        self.adim_no = 0
-        self._yaz_metin(f"=== Saldırı ajanı koşusu başladı: {damga} ===\n")
+class DecisionLog:
+    def __init__(self, log_dir="logs"):
+        os.makedirs(log_dir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.text_path = os.path.join(log_dir, f"run_{stamp}.log")
+        self.jsonl_path = os.path.join(log_dir, f"run_{stamp}.jsonl")
+        self.step_no = 0
+        self._write_text(f"=== Attack agent run started: {stamp} ===\n")
 
-    def _zaman(self):
+    def _timestamp(self):
         return datetime.now(timezone.utc).isoformat()
 
-    def _yaz_metin(self, satir):
-        with open(self.metin_yolu, "a", encoding="utf-8") as f:
-            f.write(satir + "\n")
+    def _write_text(self, line):
+        with open(self.text_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
 
-    def _yaz_jsonl(self, kayit):
-        with open(self.jsonl_yolu, "a", encoding="utf-8") as f:
-            f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+    def _write_jsonl(self, record):
+        with open(self.jsonl_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-    def adim_logla(self, dusunce, arac, arac_arg, attack_teknik, cikti):
-        """Bir ReAct adımını tam olarak kaydeder."""
-        self.adim_no += 1
-        kayit = {
-            "adim": self.adim_no,
-            "zaman": self._zaman(),
-            "dusunce": dusunce,            # ajan NEDEN bu adımı seçti
-            "arac": arac,                   # hangi araç
-            "arac_arg": arac_arg,           # hangi argümanlarla
-            "attack_teknik": attack_teknik, # ör. "T1046 - Ağ Taraması"
-            "cikti_ozet": (cikti or "")[:2000],  # log şişmesin diye kısaltılmış
+    def log_step(self, thought, tool, tool_args, attack_technique, output):
+        """Records a single ReAct step in full."""
+        self.step_no += 1
+        record = {
+            "step": self.step_no,
+            "time": self._timestamp(),
+            "thought": thought,                 # WHY the agent chose this step
+            "tool": tool,                        # which tool
+            "tool_args": tool_args,              # with which arguments
+            "attack_technique": attack_technique,  # e.g. "T1046 - Network Scanning"
+            "output_summary": (output or "")[:2000],  # trimmed so the log doesn't bloat
         }
-        self._yaz_jsonl(kayit)
+        self._write_jsonl(record)
 
-        # İnsan için okunur blok
-        self._yaz_metin(f"\n----- ADIM {self.adim_no} [{kayit['zaman']}] -----")
-        self._yaz_metin(f"[DÜŞÜNCE]  {dusunce}")
-        self._yaz_metin(f"[ATT&CK]   {attack_teknik}")
-        self._yaz_metin(f"[ARAÇ]     {arac}  arg={arac_arg}")
-        self._yaz_metin(f"[ÇIKTI]\n{cikti}")
+        # Human-readable block
+        self._write_text(f"\n----- STEP {self.step_no} [{record['time']}] -----")
+        self._write_text(f"[THOUGHT]  {thought}")
+        self._write_text(f"[ATT&CK]   {attack_technique}")
+        self._write_text(f"[TOOL]     {tool}  args={tool_args}")
+        self._write_text(f"[OUTPUT]\n{output}")
 
-    def sonuc_logla(self, mesaj):
-        self._yaz_metin(f"\n=== SONUÇ ===\n{mesaj}")
-        self._yaz_jsonl({"adim": "SONUC", "zaman": self._zaman(), "mesaj": mesaj})
+    def log_result(self, message):
+        self._write_text(f"\n=== RESULT ===\n{message}")
+        self._write_jsonl({"step": "RESULT", "time": self._timestamp(), "message": message})
